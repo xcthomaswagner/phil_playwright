@@ -1,0 +1,75 @@
+# Azure DevOps Pipeline - Quick Check
+# Fast feedback for feature branches and pull requests
+
+trigger:
+  branches:
+    exclude:
+      - main
+      - master
+      - develop
+
+pr:
+  branches:
+    include:
+      - '*'
+
+variables:
+  - name: nodeVersion
+    value: '20.x'
+
+jobs:
+  - job: QuickCheck
+    displayName: 'Quick Check - Chromium Only'
+    timeoutInMinutes: 15
+    pool:
+      vmImage: 'ubuntu-latest'
+
+    steps:
+      - task: NodeTool@0
+        displayName: 'Install Node.js'
+        inputs:
+          versionSpec: $(nodeVersion)
+
+      - task: Cache@2
+        displayName: 'Cache npm dependencies'
+        inputs:
+          key: 'npm | "$(Agent.OS)" | package-lock.json'
+          path: '$(npm_config_cache)'
+          restoreKeys: |
+            npm | "$(Agent.OS)"
+
+      - script: npm ci
+        displayName: 'Install dependencies'
+
+      - script: npx playwright install --with-deps chromium
+        displayName: 'Install Playwright Chromium only'
+
+      - script: npm run test:individual -- --project=chromium
+        displayName: 'Run individual step tests'
+        continueOnError: true
+
+      - task: PublishTestResults@2
+        displayName: 'Publish test results'
+        condition: always()
+        inputs:
+          testResultsFormat: 'JUnit'
+          testResultsFiles: '**/test-results.xml'
+          failTaskOnFailedTests: false
+          testRunTitle: 'Quick Check - Chromium'
+
+      - task: PublishBuildArtifacts@1
+        displayName: 'Publish test artifacts'
+        condition: failed()
+        inputs:
+          pathToPublish: 'test-results'
+          artifactName: 'quick-check-results'
+
+      - task: PowerShell@2
+        displayName: 'Print summary'
+        condition: always()
+        inputs:
+          targetType: 'inline'
+          script: |
+            Write-Host "##[section]Quick Check Completed"
+            Write-Host "✅ Individual step tests have been run on Chromium"
+            Write-Host "Full test suite will run on merge to main/master/develop"

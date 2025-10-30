@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+package-lock.json
+
+# Test results
+test-results/
+playwright-report/
+test-results.xml
+
+# Performance benchmarks
+performance-benchmarks.json
+
+# Playwright artifacts
+*.png
+*.jpg
+*.jpeg
+*.webm
+*.mp4
+
+# Exploration scripts (temporary)
+explore-*.js
+quick-explore-*.js
+final-explore.js
+complete-flow.json
+flow-analysis.json
+steps-4-8-data.json
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*

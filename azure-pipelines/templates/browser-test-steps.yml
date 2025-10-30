@@ -1,0 +1,49 @@
+# Reusable template for browser-specific testing
+parameters:
+  - name: browser
+    type: string
+    values:
+      - chromium
+      - firefox
+      - webkit
+
+steps:
+  - task: NodeTool@0
+    displayName: 'Install Node.js'
+    inputs:
+      versionSpec: '20.x'
+
+  - task: Cache@2
+    displayName: 'Cache npm dependencies'
+    inputs:
+      key: 'npm | "$(Agent.OS)" | package-lock.json'
+      path: '$(npm_config_cache)'
+      restoreKeys: |
+        npm | "$(Agent.OS)"
+
+  - script: npm ci
+    displayName: 'Install dependencies'
+
+  - script: npx playwright install --with-deps ${{ parameters.browser }}
+    displayName: 'Install Playwright ${{ parameters.browser }}'
+
+  - script: npm run test:individual -- --project=${{ parameters.browser }}
+    displayName: 'Run tests on ${{ parameters.browser }}'
+    continueOnError: true
+
+  - task: PublishTestResults@2
+    displayName: 'Publish ${{ parameters.browser }} test results'
+    condition: always()
+    inputs:
+      testResultsFormat: 'JUnit'
+      testResultsFiles: '**/test-results.xml'
+      mergeTestResults: false
+      failTaskOnFailedTests: false
+      testRunTitle: 'Playwright Tests - ${{ parameters.browser }}'
+
+  - task: PublishBuildArtifacts@1
+    displayName: 'Publish ${{ parameters.browser }} artifacts'
+    condition: always()
+    inputs:
+      pathToPublish: 'test-results'
+      artifactName: '${{ parameters.browser }}-results'

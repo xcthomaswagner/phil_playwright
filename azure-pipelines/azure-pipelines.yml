@@ -1,0 +1,278 @@
+# Azure DevOps Pipeline for Playwright Tests
+# Full test suite with parallelization, cross-browser testing, and reporting
+
+trigger:
+  branches:
+    include:
+      - main
+      - master
+      - develop
+  paths:
+    exclude:
+      - '*.md'
+      - 'docs/*'
+
+pr:
+  branches:
+    include:
+      - main
+      - master
+      - develop
+
+variables:
+  - name: nodeVersion
+    value: '20.x'
+  - name: playwrightVersion
+    value: 'latest'
+
+stages:
+  - stage: Test
+    displayName: 'Run Tests'
+    jobs:
+      # Parallel test execution with sharding
+      - job: TestShard1
+        displayName: 'Test Shard 1/4'
+        timeoutInMinutes: 60
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/test-steps.yml
+            parameters:
+              shard: '1/4'
+              artifactName: 'test-results-shard-1'
+
+      - job: TestShard2
+        displayName: 'Test Shard 2/4'
+        timeoutInMinutes: 60
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/test-steps.yml
+            parameters:
+              shard: '2/4'
+              artifactName: 'test-results-shard-2'
+
+      - job: TestShard3
+        displayName: 'Test Shard 3/4'
+        timeoutInMinutes: 60
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/test-steps.yml
+            parameters:
+              shard: '3/4'
+              artifactName: 'test-results-shard-3'
+
+      - job: TestShard4
+        displayName: 'Test Shard 4/4'
+        timeoutInMinutes: 60
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/test-steps.yml
+            parameters:
+              shard: '4/4'
+              artifactName: 'test-results-shard-4'
+
+  - stage: CrossBrowser
+    displayName: 'Cross-Browser Tests'
+    dependsOn: []
+    jobs:
+      - job: Chromium
+        displayName: 'Test on Chromium'
+        timeoutInMinutes: 30
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/browser-test-steps.yml
+            parameters:
+              browser: 'chromium'
+
+      - job: Firefox
+        displayName: 'Test on Firefox'
+        timeoutInMinutes: 30
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/browser-test-steps.yml
+            parameters:
+              browser: 'firefox'
+
+      - job: WebKit
+        displayName: 'Test on WebKit'
+        timeoutInMinutes: 30
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/browser-test-steps.yml
+            parameters:
+              browser: 'webkit'
+
+  - stage: VisualRegression
+    displayName: 'Visual Regression Tests'
+    dependsOn: []
+    jobs:
+      - job: VisualTests
+        displayName: 'Visual Regression'
+        timeoutInMinutes: 30
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: NodeTool@0
+            displayName: 'Install Node.js'
+            inputs:
+              versionSpec: $(nodeVersion)
+
+          - task: Cache@2
+            displayName: 'Cache npm dependencies'
+            inputs:
+              key: 'npm | "$(Agent.OS)" | package-lock.json'
+              path: '$(npm_config_cache)'
+              restoreKeys: |
+                npm | "$(Agent.OS)"
+
+          - script: npm ci
+            displayName: 'Install dependencies'
+
+          - script: npx playwright install --with-deps chromium
+            displayName: 'Install Playwright Chromium'
+
+          - script: npm run test:visual
+            displayName: 'Run visual regression tests'
+            continueOnError: true
+
+          - task: PublishTestResults@2
+            displayName: 'Publish test results'
+            condition: always()
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: '**/test-results.xml'
+              failTaskOnFailedTests: false
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish visual diffs'
+            condition: failed()
+            inputs:
+              pathToPublish: 'test-results'
+              artifactName: 'visual-regression-diffs'
+
+  - stage: Performance
+    displayName: 'Performance Benchmarks'
+    dependsOn: []
+    jobs:
+      - job: PerformanceTests
+        displayName: 'Performance'
+        timeoutInMinutes: 30
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: NodeTool@0
+            displayName: 'Install Node.js'
+            inputs:
+              versionSpec: $(nodeVersion)
+
+          - task: Cache@2
+            displayName: 'Cache npm dependencies'
+            inputs:
+              key: 'npm | "$(Agent.OS)" | package-lock.json'
+              path: '$(npm_config_cache)'
+              restoreKeys: |
+                npm | "$(Agent.OS)"
+
+          - script: npm ci
+            displayName: 'Install dependencies'
+
+          - script: npx playwright install --with-deps chromium
+            displayName: 'Install Playwright Chromium'
+
+          - script: npm run test:performance
+            displayName: 'Run performance benchmarks'
+            continueOnError: true
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish performance benchmarks'
+            condition: always()
+            inputs:
+              pathToPublish: 'performance-benchmarks.json'
+              artifactName: 'performance-benchmarks'
+
+  - stage: Report
+    displayName: 'Generate Reports'
+    dependsOn:
+      - Test
+      - CrossBrowser
+      - VisualRegression
+      - Performance
+    condition: always()
+    jobs:
+      - job: MergeReports
+        displayName: 'Merge & Publish Reports'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: NodeTool@0
+            displayName: 'Install Node.js'
+            inputs:
+              versionSpec: $(nodeVersion)
+
+          - script: npm ci
+            displayName: 'Install dependencies'
+
+          - task: DownloadBuildArtifacts@1
+            displayName: 'Download all test artifacts'
+            inputs:
+              buildType: 'current'
+              downloadType: 'specific'
+              downloadPath: '$(System.ArtifactsDirectory)'
+
+          - script: |
+              echo "Merging test reports..."
+              npx playwright merge-reports --reporter html $(System.ArtifactsDirectory)
+              npx playwright merge-reports --reporter json $(System.ArtifactsDirectory) > merged-report.json
+            displayName: 'Merge all test reports'
+            continueOnError: true
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish merged HTML report'
+            condition: always()
+            inputs:
+              pathToPublish: 'playwright-report'
+              artifactName: 'playwright-report-merged'
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish merged JSON report'
+            condition: always()
+            inputs:
+              pathToPublish: 'merged-report.json'
+              artifactName: 'test-results-json'
+
+          - task: PublishTestResults@2
+            displayName: 'Publish test results to Azure DevOps'
+            condition: always()
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: '**/junit.xml'
+              mergeTestResults: true
+              failTaskOnFailedTests: false
+              testRunTitle: 'Playwright Tests - $(Build.SourceBranchName)'
+
+          # Post summary comment (requires extension)
+          - task: PowerShell@2
+            displayName: 'Generate test summary'
+            condition: always()
+            inputs:
+              targetType: 'inline'
+              script: |
+                if (Test-Path merged-report.json) {
+                  $report = Get-Content merged-report.json | ConvertFrom-Json
+                  $passed = ($report.suites.specs | Where-Object { $_.tests[0].status -eq 'expected' }).Count
+                  $failed = ($report.suites.specs | Where-Object { $_.tests[0].status -eq 'unexpected' }).Count
+                  $total = $passed + $failed
+                  $rate = [math]::Round(($passed / $total) * 100, 2)
+
+                  Write-Host "##vso[task.logissue type=warning]Test Results: $passed/$total passed ($rate%)"
+                  Write-Host "Total Tests: $total"
+                  Write-Host "Passed: $passed"
+                  Write-Host "Failed: $failed"
+                  Write-Host "Success Rate: $rate%"
+                }

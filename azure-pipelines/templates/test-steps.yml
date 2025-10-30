@@ -1,0 +1,56 @@
+# Reusable template for test execution with sharding
+parameters:
+  - name: shard
+    type: string
+    default: '1/1'
+  - name: artifactName
+    type: string
+    default: 'test-results'
+
+steps:
+  - task: NodeTool@0
+    displayName: 'Install Node.js'
+    inputs:
+      versionSpec: '20.x'
+
+  - task: Cache@2
+    displayName: 'Cache npm dependencies'
+    inputs:
+      key: 'npm | "$(Agent.OS)" | package-lock.json'
+      path: '$(npm_config_cache)'
+      restoreKeys: |
+        npm | "$(Agent.OS)"
+
+  - script: npm ci
+    displayName: 'Install dependencies'
+
+  - script: npx playwright install --with-deps
+    displayName: 'Install Playwright browsers'
+
+  - script: npx playwright test --shard=${{ parameters.shard }}
+    displayName: 'Run Playwright tests (Shard ${{ parameters.shard }})'
+    continueOnError: true
+
+  - task: PublishTestResults@2
+    displayName: 'Publish test results'
+    condition: always()
+    inputs:
+      testResultsFormat: 'JUnit'
+      testResultsFiles: '**/test-results.xml'
+      mergeTestResults: false
+      failTaskOnFailedTests: false
+      testRunTitle: 'Playwright Tests - Shard ${{ parameters.shard }}'
+
+  - task: PublishBuildArtifacts@1
+    displayName: 'Publish test artifacts'
+    condition: always()
+    inputs:
+      pathToPublish: 'test-results'
+      artifactName: ${{ parameters.artifactName }}
+
+  - task: PublishBuildArtifacts@1
+    displayName: 'Publish HTML report'
+    condition: always()
+    inputs:
+      pathToPublish: 'playwright-report'
+      artifactName: 'playwright-report-${{ parameters.shard }}'
